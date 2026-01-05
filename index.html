@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Medivoice</title>
+
+<style>
+* {
+  box-sizing: border-box;
+  font-family: Arial, sans-serif;
+}
+
+body {
+  margin: 0;
+  padding: 20px;
+  background: linear-gradient(135deg, #eef5ff, #ffffff);
+}
+
+h1 {
+  color: #2b5cff;
+}
+
+.container {
+  display: flex;
+  gap: 30px;
+  max-width: 1200px;
+  margin: auto;
+}
+
+.card {
+  background: white;
+  border-radius: 14px;
+  padding: 20px;
+  width: 100%;
+  box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+}
+
+.card h2 {
+  margin-bottom: 15px;
+}
+
+input, textarea {
+  width: 100%;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid #ddd;
+  font-size: 15px;
+  resize: none;
+}
+
+textarea {
+  min-height: 90px;
+  line-height: 1.5;
+}
+
+.prescription-section textarea {
+  min-height: 70px;
+}
+
+.buttons {
+  display: flex;
+  gap: 10px;
+}
+
+button {
+  padding: 10px 16px;
+  border-radius: 20px;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.3s ease;
+}
+
+.start-btn {
+  background: #2b5cff;
+  color: white;
+}
+
+.start-btn.recording {
+  background: #ff4d4d;
+  animation: pulse 1.5s infinite;
+}
+
+.erase-btn {
+  background: #f0f0f0;
+}
+
+.erase-all-btn {
+  background: #ffe0e0;
+  color: #cc0000;
+}
+
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 rgba(255,77,77,0.5); }
+  70% { box-shadow: 0 0 0 10px rgba(255,77,77,0); }
+  100% { box-shadow: 0 0 0 0 rgba(255,77,77,0); }
+}
+</style>
+</head>
+
+<body>
+
+<h1>Medivoice</h1>
+
+<div class="container">
+
+  <!-- PATIENT DETAILS -->
+  <div class="card">
+    <h2>Patient Details</h2>
+
+    <input id="name" placeholder="Patient Name">
+    <input id="age" placeholder="Age">
+    <textarea id="issue" placeholder="Health Issue"></textarea>
+
+    <div class="buttons">
+      <button id="recordBtn" class="start-btn">▶ Start</button>
+      <button onclick="eraseCurrent()" class="erase-btn">Erase</button>
+      <button onclick="eraseSection('patient')" class="erase-all-btn">Erase All</button>
+    </div>
+  </div>
+
+  <!-- PRESCRIPTION -->
+  <div class="card">
+    <h2>Prescription</h2>
+
+    <div class="prescription-section">
+      <textarea id="tablet" placeholder="Tablet(s)"></textarea>
+      <textarea id="duration" placeholder="Duration (e.g. 5 days)"></textarea>
+      <textarea id="intake" placeholder="When to take (Morning/Night, After food)"></textarea>
+      <textarea id="notes" placeholder="Additional Notes"></textarea>
+    </div>
+
+    <div class="buttons">
+      <button id="recordBtn2" class="start-btn">▶ Start</button>
+      <button onclick="eraseCurrent()" class="erase-btn">Erase</button>
+      <button onclick="eraseSection('prescription')" class="erase-all-btn">Erase All</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const recognition = new SpeechRecognition();
+recognition.continuous = true;
+
+let isRecording = false;
+let mode = "patient";
+
+const fields = {
+  name: document.getElementById("name"),
+  age: document.getElementById("age"),
+  issue: document.getElementById("issue"),
+  tablet: document.getElementById("tablet"),
+  duration: document.getElementById("duration"),
+  intake: document.getElementById("intake"),
+  notes: document.getElementById("notes")
+};
+
+const patientOrder = [fields.name, fields.age, fields.issue];
+const prescriptionOrder = [fields.tablet, fields.duration, fields.intake, fields.notes];
+
+let activeField = fields.name;
+
+/* BUTTON LOGIC */
+document.querySelectorAll(".start-btn").forEach(btn => {
+  btn.onclick = () => toggleRecording(btn);
+});
+
+function toggleRecording(btn) {
+  if (!isRecording) {
+    recognition.start();
+    isRecording = true;
+    btn.classList.add("recording");
+    btn.innerHTML = "⏸ Recording";
+  } else {
+    recognition.stop();
+    isRecording = false;
+    btn.classList.remove("recording");
+    btn.innerHTML = "▶ Start";
+  }
+}
+
+/* SPEECH HANDLER */
+recognition.onresult = e => {
+  let text = e.results[e.results.length - 1][0].transcript.toLowerCase().trim();
+
+  // MOVE TO PRESCRIPTION ONLY FROM HEALTH ISSUE
+  if (
+    activeField === fields.issue &&
+    (text.includes("prescription") || text === "next" || text.includes("stop next"))
+  ) {
+    mode = "prescription";
+    activeField = fields.tablet;
+    activeField.focus();
+    return;
+  }
+
+  handleNavigation(text);
+
+  mode === "patient"
+    ? handlePatientDictation(text)
+    : handlePrescriptionExtraction(text);
+};
+
+/* NAVIGATION */
+function handleNavigation(t) {
+  const order = mode === "patient" ? patientOrder : prescriptionOrder;
+  let idx = order.indexOf(activeField);
+
+  if (t.includes("stop next") || t === "next") idx++;
+  if (t.includes("stop back")) idx--;
+
+  idx = Math.max(0, Math.min(order.length - 1, idx));
+  activeField = order[idx];
+  activeField.focus();
+}
+
+/* PATIENT MODE */
+function handlePatientDictation(t) {
+  if (activeField === fields.age) {
+    let num = t.match(/\d+/);
+    if (num) activeField.value = num[0];
+    return;
+  }
+  activeField.value += (activeField.value ? " " : "") + capitalize(t);
+}
+
+/* PRESCRIPTION MODE */
+function handlePrescriptionExtraction(t) {
+  if (t.includes("take")) fields.tablet.value = capitalize(t.split("take")[1]);
+  if (t.match(/\d+\s?(day|week|month)s?/)) fields.duration.value = t.match(/\d+\s?(day|week|month)s?/)[0];
+  if (t.includes("morning") || t.includes("night") || t.includes("after food"))
+    fields.intake.value = capitalize(t);
+}
+
+/* HELPERS */
+function capitalize(s) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function eraseCurrent() {
+  activeField.value = "";
+}
+
+function eraseSection(section) {
+  (section === "patient" ? patientOrder : prescriptionOrder)
+    .forEach(f => f.value = "");
+}
+</script>
+
+</body>
+</html>
